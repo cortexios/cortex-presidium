@@ -1437,11 +1437,23 @@
     }
 
     function initChartAnimation() {
+      /* Double rAF ensures the browser has committed the initial painted state
+         (opacity:0 / scaleY:0) before the trigger class is added, so CSS
+         transitions actually play instead of jumping straight to the end state. */
+      function nextPaint(fn) {
+        requestAnimationFrame(() => requestAnimationFrame(fn));
+      }
+
       /* Column chart (user distribution) */
       const colChart = document.getElementById("user-dist-chart");
       if (colChart) {
         const obs1 = new IntersectionObserver((entries) => {
-          entries.forEach((e) => { if (e.isIntersecting) { colChart.classList.add("chart-visible"); obs1.disconnect(); } });
+          entries.forEach((e) => {
+            if (e.isIntersecting) {
+              nextPaint(() => colChart.classList.add("chart-visible"));
+              obs1.disconnect();
+            }
+          });
         }, { threshold: 0.25 });
         obs1.observe(colChart);
       }
@@ -1450,7 +1462,12 @@
       const lineChart = document.getElementById("hero-fee-chart");
       if (lineChart) {
         const obs2 = new IntersectionObserver((entries) => {
-          entries.forEach((e) => { if (e.isIntersecting) { lineChart.classList.add("hfc-visible"); obs2.disconnect(); } });
+          entries.forEach((e) => {
+            if (e.isIntersecting) {
+              nextPaint(() => lineChart.classList.add("hfc-visible"));
+              obs2.disconnect();
+            }
+          });
         }, { threshold: 0.15 });
         obs2.observe(lineChart);
       }
@@ -1461,9 +1478,8 @@
         const obs3 = new IntersectionObserver((entries) => {
           entries.forEach((e) => {
             if (e.isIntersecting) {
-              feeChart.classList.add("fee-chart-on");
+              nextPaint(() => feeChart.classList.add("fee-chart-on"));
             } else {
-              /* reset so animation replays next time */
               feeChart.classList.remove("fee-chart-on");
             }
           });
@@ -1875,19 +1891,19 @@
       function openRail() {
         rail.classList.add("rail-open");
         document.body.classList.add("rail-open-body");
-        toggle.setAttribute("aria-expanded", "true");
-        toggle.textContent = "×";
+        if (toggle) { toggle.setAttribute("aria-expanded", "true"); toggle.textContent = "×"; }
       }
       function closeRail() {
         rail.classList.remove("rail-open");
         document.body.classList.remove("rail-open-body");
-        toggle.setAttribute("aria-expanded", "false");
-        toggle.textContent = "☰";
+        if (toggle) { toggle.setAttribute("aria-expanded", "false"); toggle.textContent = "☰"; }
       }
 
-      toggle.addEventListener("click", () => {
-        rail.classList.contains("rail-open") ? closeRail() : openRail();
-      });
+      if (toggle) {
+        toggle.addEventListener("click", () => {
+          rail.classList.contains("rail-open") ? closeRail() : openRail();
+        });
+      }
       /* nav button — scroll to section & set active */
       railBtns.forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -1914,6 +1930,8 @@
 
       /* scroll spy — highlight active nav button based on scroll position */
       const sections = ["kpi-shelf", "analytics-grid", "fees-section", "attendance-section", "schools-shelf"];
+      let _currentSection = null;
+
       function updateActiveOnScroll() {
         const scrollY = window.scrollY + 120;
         let current = sections[0];
@@ -1921,11 +1939,27 @@
           const el = document.getElementById(id);
           if (el && el.offsetTop <= scrollY) current = id;
         });
+
+        /* only update when the active section actually changes */
+        if (current === _currentSection) return;
+        _currentSection = current;
+
         railBtns.forEach((btn) => {
-          btn.classList.toggle("rail-active", btn.dataset.section === current);
+          const shouldBeActive = btn.dataset.section === current;
+          if (shouldBeActive) {
+            /* force animation replay by removing the class, triggering a reflow,
+               then re-adding it — this restarts the rail-glow keyframe */
+            btn.classList.remove("rail-active");
+            void btn.offsetWidth;
+            btn.classList.add("rail-active");
+          } else {
+            btn.classList.remove("rail-active");
+          }
         });
       }
       window.addEventListener("scroll", updateActiveOnScroll, { passive: true });
+      /* run once on load so the initial active state is correct */
+      updateActiveOnScroll();
     })();
   </script>
 </body>
